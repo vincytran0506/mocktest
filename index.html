@@ -287,10 +287,84 @@ table.ps{width:100%;border-collapse:collapse;font-size:10pt}
 
 @media (max-width:900px){
   .hero{grid-template-columns:1fr}.chibi-stage img{height:240px}.bubble{margin-bottom:140px}
-  .exam-body{grid-template-columns:1fr}.side{position:static;order:-1}
-  .guide-card{grid-template-columns:1fr}.guide-side{flex-direction:row}
+  .exam-body{grid-template-columns:1fr}
+  .guide-card{grid-template-columns:1fr}
   .t-grid,.rv-grid{grid-template-columns:1fr}.kpis{grid-template-columns:1fr 1fr}
-  .opts{grid-template-columns:1fr 1fr}
+}
+.fab,.sheet-bg,.who2{display:none}
+/* ===== ĐIỆN THOẠI ===== */
+@media (max-width:760px){
+  body{font-size:15px}
+  .topbar{padding:14px 18px}.topbar .tag{display:none}
+  .hero{padding:0 18px 30px;gap:16px}
+  .hero h1{font-size:32px}.hero p.lead{font-size:15px;margin-bottom:6px}
+  .chibi-stage{align-self:center}.chibi-stage img{height:200px}.chibi-stage .blob{width:190px;height:190px;left:0}
+  .bubble{margin-bottom:120px;max-width:170px;font-size:13px;padding:9px 12px}
+  .panel{padding:20px 18px;border-radius:20px}
+  #guide{padding:12px}
+  .guide-side{flex-direction:column;padding:16px 16px 0}
+  .guide-side img{max-width:150px}
+  .guide-side .bubble{margin:0 0 10px;max-width:100%;font-size:13.5px}
+  .guide-main{padding:20px 18px}.guide-main h2{font-size:22px}
+  /* exam */
+  .exam-top{gap:8px;padding:8px 12px}
+  .exam-top .logo span,.exam-top .who{display:none}
+  .exam-top .timer{font-size:17px;padding:5px 10px}
+  .warnchip{font-size:12px;padding:5px 8px}
+  .net span{display:none}
+  .exam-top .btn{padding:8px 12px;font-size:14px}
+  .exam-body{padding:12px 10px 90px;gap:12px}
+  .who2{display:block;margin-top:6px;font-weight:600;color:var(--ink);font-size:14px}
+  .ptitle{padding:14px}.ptitle h2{font-size:17px}
+  .part{padding:14px 12px;border-radius:14px}
+  .part-h{flex-direction:column;gap:6px}.part-h .pt{text-align:left;font-size:14.5px}
+  .passage{padding:12px;font-size:14.5px}
+  .q{margin:0 -4px;padding:10px 6px}
+  .qstem{text-align:left}
+  .qhead{gap:6px}.qn{min-width:26px}
+  .flagbtn .fl-t{display:none}
+  .flagbtn{font-size:16px;padding:2px 8px}
+  .opts,.opts.long,.opts.vlong{grid-template-columns:1fr;margin:8px 0 2px 0;gap:7px}
+  .opt{padding:11px 12px}
+  .notice-img{margin:8px auto 4px;max-width:240px}
+  .tf{margin-left:0}
+  .q[id^="q2"] .qhead:has(.tf){flex-wrap:wrap}
+  .qhead:has(.tf){flex-wrap:wrap}.qhead:has(.tf) .tf{order:3;width:100%;padding-left:32px}
+  .tfb{flex:1;padding:9px}
+  .tin{min-width:120px;width:100%;margin:4px 0;font-size:16px}
+  .rw-line{margin:8px 0 0;flex-wrap:wrap}.rw-line .tin.wide{font-size:16px}
+  /* bảng câu hỏi dạng nút nổi */
+  .fab{display:flex;position:fixed;right:14px;bottom:16px;z-index:40;align-items:center;gap:6px;border:0;border-radius:99px;padding:12px 18px;background:var(--pri-d);color:#fff;font-weight:700;font-size:15px;box-shadow:0 8px 22px rgba(29,93,149,.35)}
+  .side{position:fixed;left:0;right:0;bottom:0;top:auto;z-index:60;padding:0 10px 14px;transform:translateY(110%);transition:transform .25s;max-height:78vh;overflow:auto}
+  .side.open{transform:none}
+  .side .box{border-radius:20px 20px 16px 16px;box-shadow:0 -10px 30px rgba(22,52,84,.2)}
+  .sheet-bg.open{display:block;position:fixed;inset:0;z-index:55;background:rgba(22,52,84,.35)}
+  .grid40{grid-template-columns:repeat(8,1fr);gap:5px}
+  .cell{font-size:12.5px;border-radius:8px}
+  /* modal */
+  .overlay{padding:12px}
+  .modal{padding:20px 18px}
+  .cheat{grid-template-columns:1fr}
+  .cheat .pic{padding-top:10px}.cheat .pic img{max-width:120px}
+  .cheat .txt{padding:16px 18px 18px}
+  .done-card{padding:24px 18px}.done-card img{height:150px}
+  /* teacher */
+  .t-top{flex-wrap:wrap;gap:10px;padding:10px 12px}
+  .t-top .logo span{display:none}
+  .t-nav{order:3;width:100%;overflow-x:auto}.t-nav button{white-space:nowrap;flex:1;padding:8px 10px}
+  #soundBtn{font-size:0}#soundBtn:before{content:"🔔";font-size:15px}
+  .t-body{padding:14px 10px 60px}
+  .card{padding:16px 14px}
+  .kpis{gap:8px}.kpi{padding:10px 12px}.kpi .v{font-size:22px}
+  .tb tr:first-child{display:none}
+  .tb,.tb tbody,.tb tr,.tb td{display:block;width:100%}
+  .tb tr{border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin-bottom:8px}
+  .tb td{border:0;padding:3px 0;display:flex;justify-content:space-between;gap:10px}
+  .tb td:before{content:attr(data-l);color:var(--mute);font-size:12.5px}
+  .t-toast{left:10px;right:10px;width:auto;bottom:10px}
+  .rq{grid-template-columns:30px 1fr;row-gap:6px}
+  .rq .ca{grid-column:2}.rq .mkb{grid-column:2}.rq .cm{grid-column:2}
+  .rvhead{gap:8px}.scorebox{padding:8px 10px}.scorebox .v{font-size:20px}
 }
 </style>
 </head>
@@ -349,7 +423,7 @@ table.ps{width:100%;border-collapse:collapse;font-size:10pt}
       <div class="meta"><span>⏱ 40 phút</span><span>📝 40 câu</span><span>🎯 Thang điểm 10</span><span>0.25 điểm / câu</span></div>
       <ul class="rules">
         <li><i>🖥</i><div>Bài thi chạy ở chế độ <b>toàn màn hình</b>. Đồng hồ đếm ngược bắt đầu ngay khi em bấm “Bắt đầu”.</div></li>
-        <li><i>🔢</i><div>Bảng bên phải cho biết câu nào <b>đã làm</b>, <b>chưa làm</b> hoặc <b>đánh dấu</b> để quay lại. Bấm vào số câu để đi tới câu đó.</div></li>
+        <li><i>🔢</i><div>Bảng trạng thái (bên phải màn hình, hoặc nút <b>📋</b> trên điện thoại) cho biết câu nào <b>đã làm</b>, <b>chưa làm</b> hoặc <b>đánh dấu</b> để quay lại. Bấm vào số câu để đi tới câu đó.</div></li>
         <li><i>⏰</i><div>Hết giờ, hệ thống <b>tự động nộp bài</b>.</div></li>
         <li class="danger"><i>🚫</i><div>Không được <b>thoát toàn màn hình, chuyển tab/cửa sổ, sao chép, dán, bấm chuột phải, chụp màn hình</b> hay dùng phím tắt. Mỗi lần vi phạm là <b>1 cảnh báo</b> và thầy được báo ngay.</div></li>
         <li class="danger"><i>⚠️</i><div>Bị <b>3 cảnh báo</b>: trừ <b>25% tổng điểm</b>. Bị <b>5 cảnh báo</b>: hệ thống <b>tự động nộp bài</b>.</div></li>
@@ -366,14 +440,15 @@ table.ps{width:100%;border-collapse:collapse;font-size:10pt}
     <div class="logo" style="font-size:18px"><div class="mk" style="width:30px;height:30px;font-size:15px">✎</div><span>Mock<b>Test</b></span></div>
     <div class="who">Thí sinh: <b id="exWho"></b></div>
     <div class="spacer"></div>
-    <div class="net" id="netChip" title="Kết nối máy chủ">● Đã kết nối</div>
+    <div class="net" id="netChip" title="Kết nối máy chủ">●<span> Đã kết nối</span></div>
     <div class="warnchip" id="warnChip">Cảnh báo: 0/5</div>
     <div class="timer" id="timer">⏱ <span id="timerTxt">40:00</span></div>
     <button class="btn" onclick="confirmSubmit()">Nộp bài</button>
   </div>
   <div class="exam-body">
     <div class="paper" id="paper"></div>
-    <aside class="side">
+    <div class="sheet-bg" id="sheetBg" onclick="toggleSheet(false)"></div>
+    <aside class="side" id="side">
       <div class="box">
         <h3>Trạng thái làm bài</h3>
         <div class="prog"><div id="progBar" style="width:0"></div></div>
@@ -383,6 +458,7 @@ table.ps{width:100%;border-collapse:collapse;font-size:10pt}
       </div>
       <button class="btn okb" onclick="confirmSubmit()">✓ Nộp bài</button>
     </aside>
+    <button class="fab" id="fab" onclick="toggleSheet(true)">📋 <span id="fabTxt">0/40</span></button>
   </div>
 </section>
 
@@ -470,7 +546,7 @@ table.ps{width:100%;border-collapse:collapse;font-size:10pt}
 <div id="overlayRoot"></div>
 <div id="printSheet"></div>
 
-<script src="config.js?v=4"></script>
-<script src="app.js?v=4"></script>
+<script src="config.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

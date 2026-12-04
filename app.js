@@ -109,7 +109,7 @@ async function api(action, data, tries){
     }
   }
 }
-function setNet(ok){ const c = $("#netChip"); if (!c) return; c.classList.toggle("off", !ok); c.textContent = ok ? "● Đã kết nối" : "● Mất kết nối"; }
+function setNet(ok){ const c = $("#netChip"); if (!c) return; c.classList.toggle("off", !ok); c.innerHTML = ok ? "●<span> Đã kết nối</span>" : "●<span> Mất kết nối</span>"; }
 
 /* ---------------- SOUND ---------------- */
 let actx = null;
@@ -250,7 +250,7 @@ function changed(){ dirty = true; saveMe(); clearTimeout(syncT); syncT = setTime
 
 /* ----- render paper ----- */
 function buildPaper(){
-  let h = `<div class="ptitle"><div class="s">ENGLISH 9 · GLOBAL SUCCESS · UNIT 6</div><h2>UNIT TEST 1 – LIFESTYLES THEN AND NOW</h2><div style="color:var(--mute);font-size:14px">Time: 40 minutes · 40 questions · 10 points</div></div>`;
+  let h = `<div class="ptitle"><div class="s">ENGLISH 9 · GLOBAL SUCCESS · UNIT 6</div><h2>UNIT TEST 1 – LIFESTYLES THEN AND NOW</h2><div style="color:var(--mute);font-size:14px">Time: 40 minutes · 40 questions · 10 points</div><div class="who2">Thí sinh: ${esc(ME.name)} – ${esc(ME.cls)}</div></div>`;
   PARTS.forEach(p => {
     h += `<div class="part"><div class="part-h"><span class="pn">PART ${p.id}</span><span class="pt">${p.title} <span class="pp">(${p.pts})</span></span></div>`;
     if (p.passage) h += `<div class="passage">${p.passage}</div>`;
@@ -270,7 +270,7 @@ function buildPaper(){
     inp.addEventListener("input", () => { ME.answers[inp.dataset.n] = inp.value; updateStatus(); changed(); });
   });
 }
-const flagBtn = n => `<button class="flagbtn" onclick="toggleFlag(${n})" title="Đánh dấu để xem lại">⚑ Đánh dấu</button>`;
+const flagBtn = n => `<button class="flagbtn" onclick="toggleFlag(${n})" title="Đánh dấu để xem lại">⚑<span class="fl-t"> Đánh dấu</span></button>`;
 function renderQ(q){
   const n = q.n;
   if (q.type==="mc"){
@@ -299,11 +299,12 @@ function pick(n, v){
   restoreQ(n); updateStatus(); changed();
 }
 function toggleFlag(n){ ME.flags[n] = !ME.flags[n]; restoreQ(n); updateStatus(); changed(); }
-function goQ(n){ $("#q"+n).scrollIntoView({behavior:"smooth", block:"center"}); }
+function goQ(n){ toggleSheet(false); $("#q"+n).scrollIntoView({behavior:"smooth", block:"center"}); }
+function toggleSheet(open){ $("#side").classList.toggle("open", open); $("#sheetBg").classList.toggle("open", open); }
 function updateStatus(){
   let d=0, f=0;
   QN.forEach(n => { const c = $("#c"+n); if (!c) return; const dn = filled(ME.answers[n]), fl = !!ME.flags[n]; if (dn) d++; if (fl) f++; c.classList.toggle("done", dn); c.classList.toggle("flag", fl); });
-  $("#stDone").textContent = d; $("#stFlag").textContent = f; $("#progBar").style.width = (d/40*100)+"%";
+  $("#stDone").textContent = d; $("#stFlag").textContent = f; $("#fabTxt").textContent = d + "/40" + (f ? " · ⚑" + f : ""); $("#progBar").style.width = (d/40*100)+"%";
 }
 function updateWarnChip(){
   const v = vLocal, c = $("#warnChip");
@@ -367,7 +368,7 @@ function confirmSubmit(){
   openModal(`<h3>Nộp bài?</h3>
     <p>Em đã làm <b>${40-left.length}/40</b> câu.${left.length?` Còn <b style="color:#c2414a">${left.length} câu chưa làm</b>: ${left.join(", ")}.`:""}${fl.length?`<br>Câu đang đánh dấu: ${fl.join(", ")}.`:""}</p>
     <p style="color:var(--mute);font-size:14px">Sau khi nộp, em không thể sửa bài nữa.</p>
-    <div class="acts"><button class="btn ghost" onclick="closeModal()">Làm tiếp</button><button class="btn okb" onclick="closeModal();doSubmit('manual')">Nộp bài</button></div>`);
+    <div class="acts"><button class="btn ghost" onclick="closeModal()">Làm tiếp</button><button class="btn okb" onclick="closeModal();toggleSheet(false);doSubmit('manual')">Nộp bài</button></div>`);
 }
 function doSubmit(reason){
   if (!ME || ME.status!=="doing" || finishing) return;
@@ -565,7 +566,7 @@ function renderLive(){
       const st = s.status==="guide" ? `<span class="pill off">Đọc hướng dẫn</span>` : s.status==="doing" ? (stale?`<span class="pill auto">Mất tín hiệu</span>`:`<span class="pill doing">Đang làm</span>`)
         : s.reason==="cheat" ? `<span class="pill auto">Thu bài (gian lận)</span>` : s.reason==="time" ? `<span class="pill sub">Nộp (hết giờ)</span>` : `<span class="pill sub">Đã nộp</span>`;
       const vt = (s.violations||[]).map(x=>hhmmss(x.t)+" – "+x.type).join("\n");
-      return `<tr class="${flashIds.has(s.id)?"alert":""}"><td><b>${esc(s.name)}</b></td><td>${esc(s.cls)}</td><td><span class="mini-prog"><div style="width:${s.done/40*100}%"></div></span>${s.done}/40</td><td style="font-variant-numeric:tabular-nums">${left}</td><td><span class="vio ${v>=PENALTY_AT?"v3":v?"v1":"v0"}" title="${esc(vt)}">${v}/${AUTOSUBMIT_AT}</span></td><td>${st}</td></tr>`;
+      return `<tr class="${flashIds.has(s.id)?"alert":""}"><td data-l="Học viên"><b>${esc(s.name)}</b></td><td data-l="Lớp">${esc(s.cls)}</td><td data-l="Tiến độ"><span><span class="mini-prog"><div style="width:${s.done/40*100}%"></div></span>${s.done}/40</span></td><td data-l="Còn lại" style="font-variant-numeric:tabular-nums">${left}</td><td data-l="Vi phạm"><span class="vio ${v>=PENALTY_AT?"v3":v?"v1":"v0"}" title="${esc(vt)}">${v}/${AUTOSUBMIT_AT}</span></td><td data-l="Trạng thái">${st}</td></tr>`;
     }).join("") + `</table>`;
   flashIds.clear();
 }
