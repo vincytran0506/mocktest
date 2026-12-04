@@ -4,7 +4,7 @@
    Đáp án KHÔNG nằm trong file này – máy chủ chấm bài.
    ========================================================= */
 const API = window.MOCKTEST_API || "";
-const IMG = {chibi1:"assets/chibi1.webp", chibi3:"assets/chibi3.webp", n15:"assets/notice15.webp", n16:"assets/notice16.webp", dict:"assets/dictionary-depend.webp"};
+const IMG = {chibi1:"chibi1.webp", chibi3:"chibi3.webp", n15:"notice15.webp", n16:"notice16.webp", dict:"dictionary-depend.webp"};
 const DURATION_MIN = 40, PENALTY_AT = 3, AUTOSUBMIT_AT = 5;
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
