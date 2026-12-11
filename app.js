@@ -172,6 +172,25 @@ function startExam(){
     } catch(e){ if (document.fullscreenElement) document.exitFullscreen().catch(()=>{}); openModal(`<h3>Chưa bắt đầu được</h3><p>${esc(e.message)}</p><div class="acts"><button class="btn" onclick="closeModal()">Đóng</button></div>`); }
   });
 }
+/* thầy cho làm lại / xoá bài khi em đang làm → đưa em về trang đầu */
+function kickOut(){
+  if (!ME) return;
+  finishing = true; clearInterval(tickT); clearInterval(hbT); clearTimeout(syncT);
+  try { localStorage.removeItem("mt_me"); localStorage.removeItem("mt_bk_"+ME.id); } catch(e){}
+  if (document.fullscreenElement) document.exitFullscreen().catch(()=>{});
+  ME = null; ROLE = "landing"; finishing = false; closeModal(); setWatermark(null);
+  show("landing"); refreshExamChip();
+  setMsg("#stuMsg","Thầy đã cho em làm lại. Em chọn tên và vào thi nhé.","info");
+}
+/* chữ chìm tên học viên trên đề – ảnh chụp màn hình sẽ lộ tên người chụp */
+function setWatermark(text){
+  let w = $("#wm");
+  if (!text){ if (w) w.remove(); return; }
+  if (!w){ w = document.createElement("div"); w.id = "wm"; document.body.appendChild(w); }
+  const t = esc(text).replace(/'/g,"&#39;");
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='340' height='200'><text x='20' y='120' transform='rotate(-24 170 100)' font-family='Inter,Arial,sans-serif' font-size='17' font-weight='700' fill='%231d5d95' fill-opacity='0.09'>${t}</text></svg>`;
+  w.style.backgroundImage = `url("data:image/svg+xml;utf8,${svg.replace(/#/g,"%23").replace(/"/g,"'")}")`;
+}
 function enterExamMode(){
   $("#exWho").textContent = ME.name + " – " + ME.cls;
   updateWarnChip(); updateStatus(); tick();
@@ -193,7 +212,8 @@ async function sync(){
   try {
     const r = await api("save", {id:ME.id, token:ME.token, answers:ME.answers, flags:ME.flags});
     if (r.status==="submitted") finishLocal("time");
-  } catch(e){ if (wasDirty) dirty = true; }
+    else if (r.status==="void") kickOut();
+  } catch(e){ if (/không hợp lệ/.test(e.message)) kickOut(); else if (wasDirty) dirty = true; }
   syncing = false;
 }
 let syncT = null;
@@ -276,6 +296,7 @@ function violation(type){
   api("violation", {id:ME.id, token:ME.token, type, answers:ME.answers, flags:ME.flags}, 4).then(r => {
     if (r.count > vLocal){ vLocal = r.count; updateWarnChip(); }
     if (r.status==="submitted") finishLocal("cheat");
+    else if (r.status==="void") kickOut();
   }).catch(() => { if (final) sendSubmit("manual", "cheat"); });
 }
 function showCheat(type, v, final){
@@ -337,6 +358,7 @@ async function sendSubmit(reason, shown){
 }
 function finishLocal(reason){
   if (ME.status==="submitted" && !$("#done").classList.contains("hidden")) return;
+  setWatermark(null);
   ME.status = "submitted"; ME.reason = ME.reason || reason; finishing = true;
   clearInterval(tickT); clearInterval(hbT); clearTimeout(syncT);
   if (document.fullscreenElement) document.exitFullscreen().catch(()=>{});
@@ -508,6 +530,21 @@ async function doRetake(btn){
     catch(e){ alertBox(e.message); }
   });
 }
+const sById = id => (STATE.sessions||[]).find(s => s.id===id);
+function askRetakeId(id){
+  const s = sById(id); if (!s) return;
+  openModal(`<h3>Cho ${esc(s.name)} làm lại?</h3><p>Bài hiện tại được đánh dấu <b>“Đã hủy”</b> (vẫn lưu trong Google Sheet). ${s.status==="doing"?"Em ấy đang làm bài sẽ bị đưa về trang đầu. ":""}Em ấy chọn lại tên và làm bài mới từ đầu.</p><div class="acts"><button class="btn ghost" onclick="closeModal()">Hủy</button><button class="btn warn" onclick="doRetakeId('${id}',this)">Cho làm lại</button></div>`);
+}
+async function doRetakeId(id, btn){
+  await busy(btn, async () => { try { await tApi("allowRetake", {id}); closeModal(); if (DET && DET.s.id===id){ DET=null; rvSel=null; $("#rvDetail").innerHTML = `<div class="empty">Chọn một bài bên trái để chấm và nhận xét.</div>`; } await poll(); } catch(e){ alertBox(e.message); } });
+}
+function askDelete(id){
+  const s = sById(id); if (!s) return;
+  openModal(`<h3>Xoá bài của ${esc(s.name)}?</h3><p>Bài này bị <b>xoá hẳn khỏi Google Sheet</b>, không khôi phục được. Dùng cho tài khoản thử. ${s.status==="doing"?"Em ấy đang làm bài sẽ bị đưa về trang đầu. ":""}Sau khi xoá, tên này có thể vào thi lại từ đầu.</p><div class="acts"><button class="btn ghost" onclick="closeModal()">Hủy</button><button class="btn warn" onclick="doDelete('${id}',this)">🗑 Xoá</button></div>`);
+}
+async function doDelete(id, btn){
+  await busy(btn, async () => { try { await tApi("deleteSession", {id}); closeModal(); if (DET && DET.s.id===id){ DET=null; rvSel=null; $("#rvDetail").innerHTML = `<div class="empty">Chọn một bài bên trái để chấm và nhận xét.</div>`; } await poll(); } catch(e){ alertBox(e.message); } });
+}
 function alertBox(m){ openModal(`<h3>Có lỗi</h3><p>${esc(m)}</p><div class="acts"><button class="btn" onclick="closeModal()">Đóng</button></div>`); }
 function toast(s, text, sub){
   const v = s ? (s.violations||[]).length : 0;
@@ -531,7 +568,7 @@ function renderLive(){
   renderFeed();
   if (!ss.length){ $("#liveTable").innerHTML = `<div class="empty">Chưa có học viên nào vào phòng thi.</div>`; return; }
   const t = now();
-  $("#liveTable").innerHTML = `<table class="tb"><tr><th>Học viên</th><th>Lớp</th>${tFilter?"":"<th>Đề</th>"}<th>Tiến độ</th><th>Còn lại</th><th>Vi phạm</th><th>Trạng thái</th></tr>` +
+  $("#liveTable").innerHTML = `<table class="tb"><tr><th>Học viên</th><th>Lớp</th>${tFilter?"":"<th>Đề</th>"}<th>Tiến độ</th><th>Còn lại</th><th>Vi phạm</th><th>Trạng thái</th><th></th></tr>` +
     ss.map(s => {
       const v = (s.violations||[]).length;
       let left = "–";
@@ -540,7 +577,7 @@ function renderLive(){
       const st = s.status==="guide" ? `<span class="pill off">Đọc hướng dẫn</span>` : s.status==="doing" ? (stale?`<span class="pill auto">Mất tín hiệu</span>`:`<span class="pill doing">Đang làm</span>`)
         : s.reason==="cheat" ? `<span class="pill auto">Thu bài (gian lận)</span>` : s.reason==="time" ? `<span class="pill sub">Nộp (hết giờ)</span>` : `<span class="pill sub">Đã nộp</span>`;
       const vt = (s.violations||[]).map(x=>hhmmss(x.t)+" – "+x.type).join("\n");
-      return `<tr class="${flashIds.has(s.id)?"alert":""}"><td data-l="Học viên"><b>${esc(s.name)}</b></td><td data-l="Lớp">${esc(s.cls)}</td>${tFilter?"":`<td data-l="Đề" style="font-size:13px">${esc(exName(s.exam).split("·").pop().trim())}</td>`}<td data-l="Tiến độ"><span><span class="mini-prog"><div style="width:${s.done/40*100}%"></div></span>${s.done}/40</span></td><td data-l="Còn lại" style="font-variant-numeric:tabular-nums">${left}</td><td data-l="Vi phạm"><span class="vio ${v>=PENALTY_AT?"v3":v?"v1":"v0"}" title="${esc(vt)}">${v}/${AUTOSUBMIT_AT}</span></td><td data-l="Trạng thái">${st}</td></tr>`;
+      return `<tr class="${flashIds.has(s.id)?"alert":""}"><td data-l="Học viên"><b>${esc(s.name)}</b></td><td data-l="Lớp">${esc(s.cls)}</td>${tFilter?"":`<td data-l="Đề" style="font-size:13px">${esc(exName(s.exam).split("·").pop().trim())}</td>`}<td data-l="Tiến độ"><span><span class="mini-prog"><div style="width:${s.done/40*100}%"></div></span>${s.done}/40</span></td><td data-l="Còn lại" style="font-variant-numeric:tabular-nums">${left}</td><td data-l="Vi phạm"><span class="vio ${v>=PENALTY_AT?"v3":v?"v1":"v0"}" title="${esc(vt)}">${v}/${AUTOSUBMIT_AT}</span></td><td data-l="Trạng thái">${st}</td><td class="acts-td"><button class="ib" title="Cho làm lại" onclick="askRetakeId('${s.id}')">↺</button><button class="ib del" title="Xoá bài" onclick="askDelete('${s.id}')">🗑</button></td></tr>`;
     }).join("") + `</table>`;
   flashIds.clear();
 }
@@ -571,7 +608,7 @@ function renderReviewDetail(){
     <div class="scorebox" style="background:var(--soft)"><div class="v">${fmt(sc.fin)}</div><div class="k">điểm cuối</div></div></div>`;
   if (v) h += `<details style="margin-bottom:10px;font-size:13.5px"><summary style="cursor:pointer;font-weight:600;color:#c2414a">Xem chi tiết ${v} lần vi phạm</summary><ul style="margin:6px 0">${s.violations.map(x=>`<li>${hhmmss(x.t)} – ${esc(x.type)}</li>`).join("")}</ul></details>`;
   h += `<div class="row" style="justify-content:space-between;margin-bottom:6px"><label class="chk"><input type="checkbox" ${r.penalty?"checked":""} onchange="rvSave({penalty:this.checked})"> Trừ 25% tổng điểm (vi phạm ≥ ${PENALTY_AT} lần)</label>
-    <div class="row"><button class="btn ghost sm" onclick="askRetake()">↺ Cho làm lại</button><button class="btn ghost sm" onclick="printReport()">🖨 In PDF</button>${r.published?`<button class="btn ghost sm" onclick="rvSave({published:false})">Thu hồi công bố</button>`:`<button class="btn sm" onclick="rvSave({published:true})">📢 Công bố điểm</button>`}</div></div>`;
+    <div class="row"><button class="btn ghost sm" onclick="askRetake()">↺ Cho làm lại</button><button class="btn ghost sm" onclick="askDelete(DET.s.id)">🗑 Xoá bài</button><button class="btn ghost sm" onclick="printReport()">🖨 In PDF</button>${r.published?`<button class="btn ghost sm" onclick="rvSave({published:false})">Thu hồi công bố</button>`:`<button class="btn sm" onclick="rvSave({published:true})">📢 Công bố điểm</button>`}</div></div>`;
   let lastP = null;
   QN.forEach(n => {
     const p = partOf(n); if (p!==lastP){ h += `<div class="rpart">PART ${p.id} · ${p.pts}</div>`; lastP = p; }

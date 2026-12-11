@@ -83,7 +83,7 @@ exam({
 
 /* ------------------------- ĐỀ 2 ------------------------- */
 exam({
-  id:"gs9u6t2", short:"GS9 · Unit 6 · Unit Test 2", minutes:60,
+  id:"gs9u6t2", short:"GS9 · Unit 6 · Unit Test 2", minutes:40,
   course:"English 9 · Global Success · Unit 6 – Lifestyles then and now · Unit Test 2",
   head:"ENGLISH 9 · GLOBAL SUCCESS · UNIT 6", title:"UNIT TEST 2 – LIFESTYLES THEN AND NOW",
   img:{n15:"t2-notice15.webp", n16:"t2-notice16.webp", dict:"t2-dictionary-family.webp"},
