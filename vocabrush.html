@@ -745,7 +745,7 @@ function parseRosterText(txt){
   const out=[], seen=new Set();
   for(let line of String(txt).split(/\r?\n/)){
     line=line.trim(); if(!line) continue;
-    let parts=line.split(/\t|;|,/).map(x=>x.trim()).filter(Boolean);
+    let parts=line.split(/\t|;|,|\s[-–—]\s|[–—]/).map(x=>x.trim()).filter(Boolean);
     if(parts.length>=3 && /^\d+$/.test(parts[0])) parts=parts.slice(1);          // bỏ cột STT
     if(parts.length<2) continue;
     if(/^(lớp|lop|class)$/i.test(parts[0]) || /^(họ\s*tên|ho\s*ten|tên|ten|name)$/i.test(parts[1])) continue; // dòng tiêu đề
