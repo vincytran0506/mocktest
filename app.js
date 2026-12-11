@@ -43,7 +43,10 @@ async function api(action, data, tries){
       const j = await r.json();
       if (j.serverNow) clockOff = j.serverNow - Date.now();
       setNet(true);
-      if (!j.ok){ const e = new Error(j.error || "Lỗi máy chủ"); e.server = true; throw e; }
+      if (!j.ok){
+        if (/^BUSY/.test(j.error || "") && i < tries-1){ await new Promise(r => setTimeout(r, 1200*(i+1) + Math.random()*800)); continue; }
+        const e = new Error(String(j.error || "Lỗi máy chủ").replace(/^BUSY:\s*/, "")); e.server = true; throw e;
+      }
       return j;
     } catch (e) {
       if (e.server) throw e;
@@ -125,7 +128,7 @@ function studentEnter(){
   if (!cls || !name) return setMsg("#stuMsg","Em chọn lớp và tên của mình nhé.");
   busy(event && event.currentTarget, async () => {
     try {
-      const r = await api("join", {name, cls, pw, device: deviceId()}, 2);
+      const r = await api("join", {name, cls, pw, device: deviceId()}, 4);
       setMsg("#stuMsg","");
       if (r.resume){ localStorage.setItem("mt_me", JSON.stringify({id:r.id, token:r.token})); return resumeOwn(); }
       useExam(r.exam);
@@ -158,7 +161,10 @@ async function resumeOwn(silent){
     if (!silent) setMsg("#stuMsg", e.message);
   }
 }
-function goFull(){ const el = document.documentElement; if (el.requestFullscreen && !document.fullscreenElement) el.requestFullscreen().catch(()=>{}); }
+// iPad / điện thoại: chế độ toàn màn hình tự thoát khi vuốt, cuộn → không dùng toàn màn hình, không tính lỗi này.
+// Chuyển tab / chuyển ứng dụng trên các máy này vẫn bị báo bình thường.
+const MOBILE_TOUCH = /iPad|iPhone|iPod|Android/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && (navigator.maxTouchPoints||0) > 1);
+function goFull(){ if (MOBILE_TOUCH) return; const el = document.documentElement; if (el.requestFullscreen && !document.fullscreenElement) el.requestFullscreen().catch(()=>{}); }
 function startExam(){
   ensureAudio(); goFull();
   busy($("#startBtn"), async () => {
@@ -314,7 +320,7 @@ function showCheat(type, v, final){
     <div class="acts">${final?`<button class="btn" onclick="closeModal()">Đã hiểu</button>`:`<button class="btn" onclick="closeModal();goFull()">Quay lại làm bài</button>`}</div>
   </div>`, "cheat shake");
 }
-document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && !cheatOpen) violation("Thoát chế độ toàn màn hình"); });
+document.addEventListener("fullscreenchange", () => { if (MOBILE_TOUCH) return; if (!document.fullscreenElement && !cheatOpen) violation("Thoát chế độ toàn màn hình"); });
 document.addEventListener("visibilitychange", () => { if (document.hidden) violation("Chuyển tab / rời khỏi trang thi"); });
 window.addEventListener("blur", () => { setTimeout(()=>{ if (!document.hidden) violation("Rời khỏi cửa sổ thi (chuyển sang ứng dụng khác)"); }, 60); });
 ["copy","cut","paste"].forEach(ev => document.addEventListener(ev, e => { if (!examActive()) return; e.preventDefault(); violation({copy:"Sao chép nội dung",cut:"Cắt nội dung",paste:"Dán nội dung"}[ev]); }));
@@ -418,7 +424,7 @@ function enterTeacher(){
   ROLE = "teacher"; show("teacher");
   lastLog = 0; firstPoll = true; feed = [];
   fillFilter(); tNav(tTab); poll(); loadRoster();
-  clearInterval(pollT); pollT = setInterval(poll, 3000);
+  clearInterval(pollT); pollT = setInterval(poll, 4000);
   clearInterval(liveT); liveT = setInterval(() => { if (tTab==="live") renderLive(); }, 1000);
 }
 function teacherLogout(){ sessionStorage.removeItem("mt_t"); TT = null; clearInterval(pollT); clearInterval(liveT); backHome(); }
@@ -427,12 +433,12 @@ async function tApi(action, data, tries){
   try { return await api(action, Object.assign({t:TT}, data||{}), tries||2); }
   catch(e){ if (e.message==="AUTH"){ teacherLogout(); setMsg("#teaMsg","Phiên đăng nhập đã hết hạn, thầy đăng nhập lại nhé."); switchTab("tea"); } throw e; }
 }
-let polling = false;
+let polling = false, pollFails = 0;
 async function poll(){
   if (polling || ROLE!=="teacher") return; polling = true;
   try {
     const r = await tApi("tstate", {since:lastLog}, 1);
-    STATE = r;
+    STATE = r; STATE.loaded = true; pollFails = 0;
     const prev = new Set(feed.map(f=>f.id));
     r.logs.forEach(l => {
       if (prev.has(l.id)) return;
@@ -448,7 +454,7 @@ async function poll(){
     if (tTab==="live") renderLive();
     if (tTab==="exam") renderExamState();
     if (tTab==="review") renderReviewList();
-  } catch(e){}
+  } catch(e){ pollFails++; if (!STATE.loaded || pollFails >= 3) $("#examState").innerHTML = `<div class="card" style="grid-column:1/-1"><span class="spin" style="display:inline-block"></span> Đang kết nối máy chủ… ${pollFails>=3?`<span style="color:#c2414a">(${esc(e.message)})</span>`:""}</div>`, lastExamHtml = ""; }
   polling = false;
 }
 function tNav(t){
@@ -496,14 +502,14 @@ async function openExam(id, btn){
   const pw = $("#pw-"+id).value.trim(); if (!pw) return alertBox("Thầy đặt mật khẩu cho đề trước nhé.");
   const classes = [...document.querySelectorAll(`#cls-${id} input:checked`)].map(i=>i.value);
   if (!classes.length && EXAM_ORDER.some(x => x!==id && (tExams()[x]||{}).open)) return alertBox("Đang có đề khác mở, thầy cần chọn lớp cho đề này để hai đề không trùng lớp.");
-  await busy(btn, async () => { try { await tApi("openExam", {exam:id, pw, classes}); lastExamHtml=""; await poll(); } catch(e){ alertBox(e.message); } });
+  await busy(btn, async () => { try { await tApi("openExam", {exam:id, pw, classes}, 4); lastExamHtml=""; await poll(); } catch(e){ alertBox(e.message); } });
 }
-async function closeExam(id, btn){ await busy(btn, async () => { try { await tApi("closeExam", {exam:id}); lastExamHtml=""; await poll(); } catch(e){ alertBox(e.message); } }); }
+async function closeExam(id, btn){ await busy(btn, async () => { try { await tApi("closeExam", {exam:id}, 4); lastExamHtml=""; await poll(); } catch(e){ alertBox(e.message); } }); }
 function resetDemo(id){
   openModal(`<h3>Lưu trữ &amp; làm trống?</h3><p>Toàn bộ bài làm của <b>${esc(exName(id))}</b> được chép sang một trang tính mới trong Google Sheets (tên “Lưu …”), sau đó danh sách bài của đề này được làm trống cho buổi thi sau. Bài của đề khác không bị ảnh hưởng.</p><div class="acts"><button class="btn ghost" onclick="closeModal()">Hủy</button><button class="btn warn" onclick="doReset('${id}',this)">Đồng ý</button></div>`);
 }
 async function doReset(id, btn){
-  await busy(btn, async () => { try { await tApi("reset", {exam:id}); feed=[]; lastLog=0; rvSel=null; DET=null; lastExamHtml=""; closeModal(); await poll(); } catch(e){ alertBox(e.message); } });
+  await busy(btn, async () => { try { await tApi("reset", {exam:id}, 4); feed=[]; lastLog=0; rvSel=null; DET=null; lastExamHtml=""; closeModal(); await poll(); } catch(e){ alertBox(e.message); } });
 }
 /* bộ lọc đề cho màn Theo dõi / Chấm */
 let tFilter = "";
@@ -517,7 +523,7 @@ function countRoster(text){ const n = text.split("\n").filter(l=>l.trim()).lengt
 async function saveRoster(btn){
   await busy(btn, async () => {
     try {
-      const r = await tApi("saveRoster", {text: $("#rosterTxt").value});
+      const r = await tApi("saveRoster", {text: $("#rosterTxt").value}, 4);
       $("#rosterMsg").textContent = `✓ Đã lưu ${r.count} học viên.` + (r.bad.length ? ` ${r.bad.length} dòng sai định dạng đã bỏ qua: ${r.bad.slice(0,3).join(" | ")}${r.bad.length>3?"…":""}` : "");
       const g = await tApi("getRoster"); $("#rosterTxt").value = g.text; delete $("#rosterTxt").dataset.dirty;
       lastExamHtml = ""; poll();
@@ -546,7 +552,7 @@ function askDelete(id){
   openModal(`<h3>Xoá bài của ${esc(s.name)}?</h3><p>Bài này bị <b>xoá hẳn khỏi Google Sheet</b>, không khôi phục được. Dùng cho tài khoản thử. ${s.status==="doing"?"Em ấy đang làm bài sẽ bị đưa về trang đầu. ":""}Sau khi xoá, tên này có thể vào thi lại từ đầu.</p><div class="acts"><button class="btn ghost" onclick="closeModal()">Hủy</button><button class="btn warn" onclick="doDelete('${id}',this)">🗑 Xoá</button></div>`);
 }
 async function doDelete(id, btn){
-  await busy(btn, async () => { try { await tApi("deleteSession", {id}); closeModal(); if (DET && DET.s.id===id){ DET=null; rvSel=null; $("#rvDetail").innerHTML = `<div class="empty">Chọn một bài bên trái để chấm và nhận xét.</div>`; } await poll(); } catch(e){ alertBox(e.message); } });
+  await busy(btn, async () => { try { await tApi("deleteSession", {id}, 4); closeModal(); if (DET && DET.s.id===id){ DET=null; rvSel=null; $("#rvDetail").innerHTML = `<div class="empty">Chọn một bài bên trái để chấm và nhận xét.</div>`; } await poll(); } catch(e){ alertBox(e.message); } });
 }
 function alertBox(m){ openModal(`<h3>Có lỗi</h3><p>${esc(m)}</p><div class="acts"><button class="btn" onclick="closeModal()">Đóng</button></div>`); }
 function toast(s, text, sub){

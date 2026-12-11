@@ -275,9 +275,17 @@ body.teacher.inroom .monbtn{display:block}
 #pcomment .txt{font-family:"Baloo 2";font-size:30px;font-weight:800;color:var(--navy);margin:12px 0 18px;white-space:pre-wrap;word-break:break-word}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--navy);color:#fff;padding:10px 20px;border-radius:12px;font-weight:600;z-index:80;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90vw;text-align:center}
 .toast.on{opacity:1}
+.resume-room{background:#FFF4D6;border:2px solid #F4B63F;border-radius:16px;padding:12px 14px;margin:6px 0 14px;font-weight:700;color:var(--navy)}
+.resume-room .row{margin-top:8px;gap:8px}
+.netbadge{position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:60;pointer-events:none;opacity:.92;background:#1D3557;color:#fff;font-weight:700;font-size:13.5px;padding:8px 14px;border-radius:99px;box-shadow:0 4px 14px rgba(0,0,0,.18);max-width:94vw;text-align:center;display:none}
+.netbadge.on{display:block}
+.cloudbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:8px;font-size:13px;font-weight:700;color:var(--muted)}
+.cloudbar .bad{color:#C2414A}.cloudbar .good{color:#2E8B6A}
+.linkbtn{background:none;padding:0;font:inherit;font-weight:700;color:var(--baby-deep);text-decoration:underline;cursor:pointer}
 </style>
 </head>
 <body>
+<div class="netbadge" id="netBadge"></div>
 
 <!-- ============ LANDING ============ -->
 <section id="landing" class="screen center">
@@ -311,6 +319,7 @@ body.teacher.inroom .monbtn{display:block}
   <div class="card">
     <div class="brand" style="margin-bottom:12px"><span class="mr">Mr.Vincy</span><span class="game">Vocab Rush</span></div>
     <h2>Chuẩn bị phòng chơi</h2>
+    <div class="resume-room hidden" id="resumeRoom"><div id="resumeRoomTxt"></div><div class="row"><button class="btn blue sm" id="resumeRoomBtn" type="button">▶ Mở lại phòng này</button><button class="btn light sm" id="dropRoomBtn" type="button">Bỏ, tạo phòng mới</button></div></div>
     <div class="quizinfo">
       <div class="muted small" style="font-weight:600">Bộ câu hỏi đang dùng</div>
       <b id="quizName"></b>
@@ -330,7 +339,7 @@ body.teacher.inroom .monbtn{display:block}
           <span class="muted small" id="rosterSum" style="font-weight:700"></span>
           <label class="muted small" style="font-weight:700;cursor:pointer;text-decoration:underline">hoặc nạp từ Excel<input type="file" id="rosterFile" accept=".xlsx,.xls,.csv" hidden></label>
         </div>
-        <div class="muted small" style="margin-top:6px">Danh sách được lưu trên trình duyệt này, lần sau không cần nhập lại.</div>
+        <div class="cloudbar"><span id="cloudMsg">☁️ Danh sách tự lưu lên Google Sheet – mở trên máy khác vẫn có.</span><button type="button" class="linkbtn" id="cloudReload">↻ Tải lại từ Google Sheet</button></div>
       </div>
     </div>
     <div class="row" style="margin-top:6px">
@@ -659,6 +668,28 @@ async function hostTransport(onMsg, onClose){
   throw "noroute:taken";
 }
 
+// Host mở lại phòng cũ với đúng mã PIN (sau khi giáo viên tải lại trang / đóng trang rồi mở lại)
+async function hostTransportFixed(pin, onMsg, onClose){
+  if(LOCAL){ const bc=new BroadcastChannel("vr-"+pin);
+    bc.onmessage=e=>{ const d=e.data; if(d.to!=="host") return; if(d.msg.t==="__bye") onClose(d.from); else onMsg(d.from,d.msg); };
+    return { pin, routes:["Thử nghiệm"], send:(id,msg)=>bc.postMessage({to:id,msg}), close:()=>bc.close() }; }
+  const d=+pin[0]; let mq=null, pj=null, closed=false;
+  if(d>=1 && d<=BROKERS.length){ try{ mq={client:await mqttConnect(BROKERS[d-1]), idx:d-1}; }catch(e){ console.warn("broker",e); } }
+  const tryPeer=async(again)=>{ if(closed||pj) return; try{ pj=await hostPeer(pin,onMsg,onClose); }catch(e){ if(again&&!closed) setTimeout(()=>tryPeer(true),8000); } };
+  if(mq) tryPeer(true);                // P2P mở dần ở nền (mã cũ có thể còn bị giữ vài chục giây)
+  else { for(let i=0;i<8 && !pj;i++){ await tryPeer(false); if(!pj) await sleep(5000); } if(!pj) throw "noroute:peer"; }
+  const routes=[];
+  if(mq){ const c=mq.client; routes.push("Máy chủ "+(mq.idx+1));
+    c.subscribe(TOPIC+pin+"/h",{qos:1});
+    c.on("message",(topic,buf)=>{ if(topic!==TOPIC+pin+"/h") return; let x; try{ x=JSON.parse(buf.toString()); }catch(e){ return; }
+      if(!x||typeof x.f!=="string") return; const id="m:"+x.f; if(x.m&&x.m.t==="__bye") onClose(id); else onMsg(id,x.m); }); }
+  routes.push("P2P");
+  return { pin, routes,
+    send:(id,msg)=>{ if(id.startsWith("m:")) mq && mq.client.publish(TOPIC+pin+"/p/"+id.slice(2),JSON.stringify(msg),{qos:1});
+      else if(pj){ const c=pj.conns.get(id); if(c&&c.open) c.send(msg); } },
+    close:()=>{ closed=true; try{mq&&mq.client.end(true);}catch(e){} try{pj&&pj.peer.destroy();}catch(e){} } };
+}
+
 // Player: each function resolves to {send, close} once connected (host reply is checked by the caller)
 function playerLocal(pin,onMsg){
   const me="l"+rid(); const bc=new BroadcastChannel("vr-"+pin);
@@ -704,12 +735,44 @@ function renderQuizInfo(){
 const TEACHER_HASH = "1emob1i8o4q";
 function cyrb53(str,seed=7){ let h1=0xdeadbeef^seed,h2=0x41c6ce57^seed; for(let i=0,ch;i<str.length;i++){ch=str.charCodeAt(i);h1=Math.imul(h1^ch,2654435761);h2=Math.imul(h2^ch,1597334677);} h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909); h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909); return (4294967296*(2097151&h2)+(h1>>>0)).toString(36); }
 function isTeacher(){ try{ return sessionStorage.getItem("vr-teacher")===TEACHER_HASH; }catch(e){ return H.logged; } }
-function enterSetup(){ document.body.classList.add("teacher"); renderQuizInfo(); show("setup"); }
+function enterSetup(){ document.body.classList.add("teacher"); renderQuizInfo(); show("setup"); showResumeRoom(); if(!Cloud.loading && !Cloud.dirty && !Cloud.t) cloudLoad(); }
+// quay lại tab / màn hình chuẩn bị → tự lấy bản mới nhất trên Google Sheet (nếu máy này không có thay đổi chưa lưu)
+document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible" && $("#setup").classList.contains("on") && Cloud.pw && !Cloud.loading && !Cloud.dirty && !Cloud.t) cloudLoad(); });
+function showResumeRoom(){
+  const d=savedHost(), box=$("#resumeRoom"); if(!box) return;
+  if(!d || (H.tr && H.pin===d.pin)){ box.classList.add("hidden"); return; }
+  const n=d.players.length, done=d.players.filter(p=>p.state==="done").length;
+  const ph={lobby:"đang chờ bắt đầu",playing:"đang chơi dở",podium:"đã kết thúc"}[d.phase]||"";
+  $("#resumeRoomTxt").textContent=`🔁 Phòng PIN ${d.pin.slice(0,3)} ${d.pin.slice(3)} ${ph} · ${n} học sinh · ${done} đã xong · bộ “${d.quiz.name}”`;
+  box.classList.remove("hidden");
+}
+$("#dropRoomBtn").onclick=()=>{ if(!confirm("Bỏ phòng cũ? Kết quả của phòng cũ sẽ không mở lại được nữa (nhớ xuất Excel trước nếu cần).")) return; try{ localStorage.removeItem("vr-host"); }catch(e){} showResumeRoom(); };
+$("#resumeRoomBtn").onclick=async ()=>{
+  const d=savedHost(); if(!d) return showResumeRoom();
+  Sound.unlock(); Sound.setOn($("#optMusic").checked);
+  const btn=$("#resumeRoomBtn"); btn.disabled=true; btn.textContent="Đang mở lại phòng…"; $("#setupErr").textContent="";
+  H.quiz=d.quiz; H.listMode=d.listMode; H.rosterSet=new Set(d.rosterSet||[]); H.shuffle=d.shuffle; H.classComment=d.classComment; H.pin=d.pin; H.phase=d.phase; H.round=d.round||1;
+  H.players=new Map(); H.byConn=new Map();
+  d.players.forEach(x=>{ const p=Object.assign({},x,{online:false,lastSeen:0}); H.players.set(p.key,p); if(p.conn) H.byConn.set(p.conn,p.key); });
+  try{ H.tr=await hostTransportFixed(d.pin, hostOnMsg, hostOnClose); }
+  catch(e){ $("#setupErr").textContent="Chưa mở lại được phòng. Kiểm tra Internet rồi thử lại. (mã lỗi: "+e+")"; btn.disabled=false; btn.textContent="▶ Mở lại phòng này"; return; }
+  btn.disabled=false; btn.textContent="▶ Mở lại phòng này";
+  $$("[data-route]").forEach(e=>e.textContent="Kết nối: "+H.tr.routes.join(" + ")+" ✓");
+  renderQuizInfo();
+  if(H.phase==="lobby"){ enterLobby(); }
+  else { document.body.classList.add("inroom"); $$("[data-pin]").forEach(e=>e.textContent=H.pin.slice(0,3)+" "+H.pin.slice(3));
+    if(H.phase==="playing"){ $("#endGame").textContent="Kết thúc & vinh danh 🏆"; $("#endGame").onclick=endGame; }
+    else { $("#endGame").textContent="← Vinh danh"; $("#endGame").onclick=()=>{ show("podium"); showPodium(); }; }
+    $("#stNotYetBox").classList.toggle("hidden",!H.listMode); show("live"); renderLive(); Sound.play("board"); }
+  toast("Đã mở lại phòng. Máy các em sẽ tự kết nối lại và gửi kết quả trong ít giây.",5000);
+  saveHost();
+};
+
 $("#goHost").onclick=()=>{ if(isTeacher()) enterSetup(); else { show("tlogin"); $("#tErr").textContent=""; $("#tPass").value=""; setTimeout(()=>$("#tPass").focus(),50); } };
 $("#goPlayer").onclick=()=>{ show("pjoin"); joinStep("stPin"); $("#joinErr").textContent=""; $("#inPin").focus(); };
 $("#tPass").addEventListener("keydown",e=>{ if(e.key==="Enter") $("#tLoginBtn").click(); });
 $("#tLoginBtn").onclick=()=>{
-  if(cyrb53($("#tPass").value.trim())===TEACHER_HASH){ H.logged=true; try{ sessionStorage.setItem("vr-teacher",TEACHER_HASH); }catch(e){} enterSetup(); }
+  if(cyrb53($("#tPass").value.trim())===TEACHER_HASH){ H.logged=true; try{ sessionStorage.setItem("vr-teacher",TEACHER_HASH); sessionStorage.setItem("vr-pw",$("#tPass").value.trim()); }catch(e){} Cloud.pw=$("#tPass").value.trim(); enterSetup(); }
   else { $("#tErr").textContent="Sai mật khẩu."; $("#tPass").select(); }
 };
 
@@ -756,7 +819,54 @@ function parseRosterText(txt){
 }
 function rosterClasses(){ return [...new Set(H.roster.map(r=>r.cls))]; }
 H.clsList=[];   // thứ tự lớp, kể cả lớp chưa có học sinh
-function saveRoster(){ try{ localStorage.setItem("vr-roster",JSON.stringify({txt:$("#rosterTxt").value,on:$("#optRoster").checked,cls:H.clsList,off:H.clsList.filter(c=>!H.allowed.has(c))})); }catch(e){} }
+/* ---- Đồng bộ danh sách lớp lên Google Sheet (máy chủ MockTest, tab VR_DanhSach) ---- */
+const VR_API = "https://script.google.com/macros/s/AKfycbw-ng6kdjF1EJy33bTV4JfwyNRVZvPs34ipnOmO-NQq2y_96ozaCjWgxvcoexcGX4oPQQ/exec";
+const Cloud = { pw:(()=>{ try{ return sessionStorage.getItem("vr-pw")||""; }catch(e){ return ""; } })(), loaded:false, loading:false, t:null, dirty:false };
+function cloudMsg(t,cls){ const m=$("#cloudMsg"); if(!m) return; m.textContent=t; m.className=cls||""; }
+async function cloudCall(action,data){
+  const r=await fetch(params.get("api")||VR_API,{method:"POST",body:JSON.stringify(Object.assign({action,pw:Cloud.pw},data||{}))});
+  const j=await r.json(); if(!j.ok) throw new Error(j.error||"Lỗi máy chủ"); return j;
+}
+function needPw(){
+  if(Cloud.pw) return true;
+  const p=prompt("Nhập lại mật khẩu giáo viên để lưu / tải danh sách lớp trên Google Sheet:");
+  if(p && cyrb53(p.trim())===TEACHER_HASH){ Cloud.pw=p.trim(); try{ sessionStorage.setItem("vr-pw",Cloud.pw); }catch(e){} return true; }
+  if(p) alert("Mật khẩu chưa đúng.");
+  cloudMsg("🔑 Chưa đồng bộ – bấm “Tải lại từ Google Sheet” và nhập mật khẩu.","bad"); return false;
+}
+async function cloudLoad(){
+  if(LOCAL && !params.get("api")){ cloudMsg("(chế độ thử nghiệm – không đồng bộ)"); return; }
+  if(!needPw()) return;
+  Cloud.loading=true; cloudMsg("☁️ Đang tải danh sách từ Google Sheet…");
+  try{
+    const d=await cloudCall("vrGetRoster");
+    if(d.rows.length){
+      $("#rosterTxt").value=d.rows.map(r=>r[0]+"\t"+r[1]).join("\n");
+      H.clsList=(d.cls||[]).slice(); d.rows.forEach(r=>{ if(!H.clsList.includes(r[0])) H.clsList.push(r[0]); });
+      H.clsList=H.clsList.filter(c=>d.rows.some(r=>r[0]===c) || (d.cls||[]).includes(c));
+      $("#optRoster").checked=!!d.on; $("#rosterBox").classList.toggle("hidden",!d.on);
+      Cloud.loaded=true; refreshRoster(d.off||[]);
+      try{ localStorage.setItem("vr-roster",JSON.stringify({txt:$("#rosterTxt").value,on:d.on,cls:H.clsList,off:d.off||[]})); }catch(e){}
+      cloudMsg("☁️ Đã tải danh sách từ Google Sheet ("+H.roster.length+" học sinh).","good");
+    } else {
+      Cloud.loaded=true;
+      if(H.roster.length){ cloudSaveNow(); }   // Google Sheet còn trống → đưa danh sách đang có trên máy này lên
+      else cloudMsg("☁️ Google Sheet chưa có danh sách – nhập ở đây là tự lưu lên.");
+    }
+  }catch(e){ cloudMsg("⚠️ Chưa tải được danh sách từ Google Sheet ("+e.message+"). Danh sách trên máy này vẫn dùng được.","bad"); if(/mật khẩu/i.test(e.message)){ Cloud.pw=""; try{ sessionStorage.removeItem("vr-pw"); }catch(_){} } }
+  Cloud.loading=false;
+  if(Cloud.dirty && Cloud.loaded) cloudSave();
+}
+// chỉ lưu lên sau khi đã tải về thành công, để máy mới (đang trống) không ghi đè mất danh sách trên Google Sheet
+function cloudSave(){ if(!Cloud.loaded){ Cloud.dirty=true; return; } clearTimeout(Cloud.t); cloudMsg("☁️ Đang chờ lưu…"); Cloud.t=setTimeout(cloudSaveNow,1500); }
+async function cloudSaveNow(){
+  Cloud.t=null; if(!Cloud.loaded || !Cloud.pw) return; Cloud.dirty=false;
+  cloudMsg("☁️ Đang lưu lên Google Sheet…");
+  try{ await cloudCall("vrSaveRoster",{rows:H.roster.map(r=>[r.cls,r.name]),cls:H.clsList,off:H.clsList.filter(c=>!H.allowed.has(c)),on:$("#optRoster").checked});
+    const d=new Date(); cloudMsg("☁️ Đã lưu lên Google Sheet lúc "+String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0")+" ("+H.roster.length+" học sinh).","good"); }
+  catch(e){ Cloud.dirty=true; cloudMsg("⚠️ Chưa lưu lên Google Sheet được ("+e.message+"). Đã lưu tạm trên máy này.","bad"); }
+}
+function saveRoster(){ cloudSave(); try{ localStorage.setItem("vr-roster",JSON.stringify({txt:$("#rosterTxt").value,on:$("#optRoster").checked,cls:H.clsList,off:H.clsList.filter(c=>!H.allowed.has(c))})); }catch(e){} }
 function rosterFromCards(){
   const lines=[];
   $$("#clsCards .ccard").forEach(card=>{ const c=card.dataset.cls;
@@ -817,6 +927,7 @@ function addClass(){
   if(card){ card.classList.remove("closed"); card.querySelector(".ctog").textContent="▾ Thu gọn"; card.querySelector("textarea").focus(); }
 }
 $("#addClsBtn").onclick=addClass;
+$("#cloudReload").onclick=()=>{ if(Cloud.loaded && Cloud.dirty && !confirm("Danh sách trên máy này có thay đổi chưa lưu lên Google Sheet. Tải lại sẽ thay bằng bản trên Google Sheet. Tiếp tục?")) return; Cloud.loaded=false; cloudLoad(); };
 $("#newCls").addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); addClass(); } });
 $("#optRoster").onchange=()=>{ $("#rosterBox").classList.toggle("hidden",!$("#optRoster").checked); saveRoster(); };
 $("#rosterFile").onchange=async e=>{
@@ -849,6 +960,8 @@ function rosterMsg(){
 
 /* ---- Create room ---- */
 $("#createRoom").onclick=async ()=>{
+  { const old=savedHost(); if(old && old.phase==="playing" && !confirm("Đang có một phòng chơi dở (PIN "+old.pin+"). Tạo phòng mới sẽ thay thế phòng đó – nhớ xuất Excel trước nếu cần. Tiếp tục?")) return; }
+  H.players=new Map(); H.byConn=new Map(); H.phase="setup";
   Sound.unlock(); Sound.setOn($("#optMusic").checked);
   const btn=$("#createRoom");
   H.listMode=$("#optRoster").checked;
@@ -871,7 +984,7 @@ function enterLobby(){
   const qr=$("#qr"); qr.innerHTML=""; qr.classList.remove("hidden");
   const makeQR=()=>{ try{ new QRCode(qr,{text:url,width:300,height:300,correctLevel:QRCode.CorrectLevel.M}); }catch(e){ qr.classList.add("hidden"); } };
   if(window.QRCode) makeQR(); else loadScript("https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js").then(makeQR).catch(()=>qr.classList.add("hidden"));
-  renderPlayers(); show("lobby"); Sound.play("lobby");
+  renderPlayers(); show("lobby"); Sound.play("lobby"); saveHost();
 }
 function renderPlayers(){
   const list=$("#playerList"); list.innerHTML="";
@@ -883,41 +996,54 @@ function renderPlayers(){
 function kick(key,msg){
   const p=H.players.get(key); if(!p) return;
   if(p.conn){ H.tr.send(p.conn,{t:"kicked",msg}); H.byConn.delete(p.conn); }
-  H.players.delete(key); renderPlayers(); scheduleRender(); H.monSig=null; renderMonitor(true);
+  H.players.delete(key); renderPlayers(); scheduleRender(); H.monSig=null; renderMonitor(true); saveHost();
 }
 
-/* ---- per-player game state (self-paced) ---- */
+/* ---- per-player game state (self-paced, HỌC SINH TỰ CHẤM TẠI MÁY) ----
+   Khi bắt đầu, mỗi em nhận trọn bộ câu hỏi ("pack") và tự làm trên máy mình.
+   Kết quả từng câu được gửi về máy giáo viên và gửi lại cho tới khi giáo viên xác nhận,
+   nên giáo viên có thể tắt trang / mất mạng – các em vẫn làm tiếp; khi giáo viên mở lại phòng sẽ tự đồng bộ. */
 function resetPlayer(p){
   const idx=H.quiz.questions.map((_,i)=>i);
-  Object.assign(p,{order:H.shuffle?shuffle(idx):idx,pos:0,state:"idle",score:0,streak:0,correctCount:0,answered:0,hist:{},lastGain:0,lastResult:null,comment:p.comment||"",doneAt:0});
+  Object.assign(p,{order:H.shuffle?shuffle(idx):idx,pos:0,state:"idle",score:0,streak:0,correctCount:0,answered:0,hist:{},lastGain:0,comment:p.comment||"",doneAt:0});
 }
 function send(p,msg){ if(p.online&&p.conn) H.tr.send(p.conn,msg); }
-function sendQuestion(p){
-  const qi=p.order[p.pos], q=H.quiz.questions[qi];
-  p.state="question"; p.curQi=qi; p.qSentAt=performance.now();
-  send(p,{t:"question",pos:p.pos,num:p.pos+1,total:p.order.length,text:q.q,options:q.o,time:q.t,score:p.score,correct:p.correctCount});
+function keyMask(token,i){ let h=7; const s=token+":"+i; for(let k=0;k<s.length;k++) h=(h*31+s.charCodeAt(k))>>>0; return h%4; }
+function packFor(p){
+  return {t:"pack", pin:H.pin, round:H.round||1, key:p.key, token:p.token, order:p.order,
+    qs:H.quiz.questions.map((q,i)=>({q:q.q,o:q.o,t:q.t,k:(q.a+keyMask(p.token,i))%4})),
+    st:{pos:p.pos,score:p.score,streak:p.streak,correct:p.correctCount,answered:p.answered,hist:p.hist}, ended:H.phase==="podium"};
 }
 function doneMsg(p,ended){ const r=rankList(); return {t:ended?"end":"done",rank:r.indexOf(p)+1,players:r.length,score:p.score,correct:p.correctCount,total:p.order.length}; }
-function finish(p){ p.state="done"; p.doneAt=Date.now(); send(p,doneMsg(p,false)); scheduleRender(); }
-
-function grade(p,choice){
-  const q=H.quiz.questions[p.curQi], ms=performance.now()-p.qSentAt;
-  const c=Number(choice);
-  const timeout = !(c>=0&&c<=3) || !q.o[c] || ms>q.t*1000+2500;
+function applyAnswer(p,qi,choice,ms){
+  const q=H.quiz.questions[qi]; if(!q) return;
+  const c=Number(choice), t=Number(ms)||0;
+  const timeout = !(c>=0&&c<=3) || !q.o[c] || t>q.t*1000+2500;
   const correct = !timeout && c===q.a;
   p.answered++;
-  if(correct){ p.streak++; p.correctCount++; const frac=Math.min(1,ms/1000/q.t);
+  if(correct){ p.streak++; p.correctCount++; const frac=Math.min(1,Math.max(0,t)/1000/q.t);
     p.lastGain=Math.round(1000*(1-frac/2)) + (p.streak>=2?Math.min(500,(p.streak-1)*100):0); p.score+=p.lastGain; }
   else { p.streak=0; p.lastGain=0; }
-  p.hist[p.curQi]= timeout?"t":(correct?"c":"w");
-  p.pos++; p.state="result";
-  const r=rankList();
-  p.lastResult={t:"result",pos:p.pos-1,correct,timeout,choice:timeout?-1:c,correctIdx:q.a,gain:p.lastGain,score:p.score,rank:r.indexOf(p)+1,players:r.length,streak:p.streak,correctCount:p.correctCount,last:p.pos>=p.order.length};
-  send(p,p.lastResult); scheduleRender(); scheduleRankPush();
+  p.hist[qi]= timeout?"t":(correct?"c":"w");
+  p.pos++;
+  if(p.pos>=p.order.length){ p.state="done"; p.doneAt=Date.now(); }
 }
 let rankPushT=null;
 function scheduleRankPush(){ if(rankPushT) return; rankPushT=setTimeout(()=>{ rankPushT=null; const r=rankList();
-  for(const p of H.players.values()) if(p.state==="done") send(p,{t:"rank",rank:r.indexOf(p)+1,players:r.length}); },700); }
+  for(const p of H.players.values()) if(p.online && p.state!=="idle") send(p,{t:"ack",n:p.pos,rank:r.indexOf(p)+1,players:r.length,score:p.score,ended:H.phase==="podium",phase:H.phase}); },900); }
+
+/* ---- lưu phòng trên trình duyệt giáo viên để mở lại được ---- */
+let saveHostT=null;
+function saveHost(){ if(saveHostT) return; saveHostT=setTimeout(()=>{ saveHostT=null; if(!H.tr||!H.pin) return;
+  try{ localStorage.setItem("vr-host",JSON.stringify({v:2,savedAt:Date.now(),pin:H.pin,phase:H.phase,round:H.round||1,quiz:H.quiz,listMode:H.listMode,
+    rosterSet:[...(H.rosterSet||[])],shuffle:H.shuffle,classComment:H.classComment||"",
+    players:[...H.players.values()].map(p=>({name:p.name,cls:p.cls,key:p.key,token:p.token,conn:p.conn,order:p.order,pos:p.pos,state:p.state,score:p.score,
+      streak:p.streak,correctCount:p.correctCount,answered:p.answered,hist:p.hist,comment:p.comment,doneAt:p.doneAt}))})); }catch(e){} },800); }
+function savedHost(){ try{ const d=JSON.parse(localStorage.getItem("vr-host")||"null"); if(d&&d.v===2&&Date.now()-d.savedAt<24*3600e3&&d.phase!=="setup") return d; }catch(e){} return null; }
+function bindConn(p,connId){
+  if(p.conn && p.conn!==connId) H.byConn.delete(p.conn);
+  p.conn=connId; H.byConn.set(connId,p.key);
+}
 
 function hostOnMsg(connId,msg){
   if(!msg||typeof msg!=="object") return;
@@ -931,47 +1057,61 @@ function hostOnMsg(connId,msg){
     let p=H.players.get(key);
     if(p){
       if(H.listMode && msg.token!==p.token){ fail("Tên này đã có bạn chọn rồi. Nếu đây đúng là tên của em, hãy báo thầy cô bấm “Cho làm lại”.","taken"); return; }
-      if(!H.listMode && p.online && p.conn!==connId){ fail("Tên này đã có người dùng, hãy chọn tên khác."); return; }
+      if(!H.listMode && p.online && p.conn!==connId && msg.token!==p.token){ fail("Tên này đã có người dùng, hãy chọn tên khác."); return; }
     }
     const isNew=!p;
     if(!p){ p={name,cls,key,token:rid()+rid()}; resetPlayer(p); H.players.set(key,p); }
-    if(p.conn && p.conn!==connId){ if(p.online) H.tr.send(p.conn,{t:"kicked",msg:"Tên của em vừa được mở trên một máy khác."}); H.byConn.delete(p.conn); }
-    p.conn=connId; p.online=true; H.byConn.set(connId,key);
-    H.tr.send(connId,{t:"joined",name,cls,token:p.token,score:p.score,started:H.phase==="playing"});
+    if(p.conn && p.conn!==connId && p.online) H.tr.send(p.conn,{t:"kicked",msg:"Tên của em vừa được mở trên một máy khác."});
+    bindConn(p,connId); p.online=true; p.lastSeen=Date.now();
+    H.tr.send(connId,{t:"joined",name,cls,key,token:p.token,score:p.score,started:H.phase==="playing"||H.phase==="podium"});
     if(H.phase==="lobby"){ if(isNew) Sound.sfx("join"); renderPlayers(); }
-    syncPlayer(p); scheduleRender();
+    syncPlayer(p); scheduleRender(); saveHost();
     return;
   }
-  const name=H.byConn.get(connId); if(!name) return; const p=H.players.get(name); if(!p) return;
-  if(H.phase!=="playing") return;
-  if(msg.t==="answer" && p.state==="question" && msg.pos===p.pos) grade(p,msg.choice);
-  else if(msg.t==="next" && p.state==="result"){ if(p.pos<p.order.length) sendQuestion(p); else finish(p); }
+  // "prog" = kết quả các câu máy học sinh đã làm (gửi lại cho tới khi được xác nhận) · "ping" = còn online
+  if(msg.t==="prog"||msg.t==="ping"){
+    let key=H.byConn.get(connId), p=key&&H.players.get(key);
+    if(msg.key && (!p || p.key!==msg.key)){ const q=H.players.get(msg.key); p = (q && q.token===msg.token) ? q : null; if(p) bindConn(p,connId); }
+    if(!p){ if(msg.key) H.tr.send(connId,{t:"lost",msg:"Phòng này không còn tên của em (có thể thầy cô đã cho làm lại). Em vào lại bằng mã PIN nhé."}); return; }
+    if(msg.token && msg.token!==p.token) return;
+    const wasOff=!p.online; p.online=true; p.lastSeen=Date.now();
+    const live=H.phase==="playing"||H.phase==="podium";
+    // máy em đang giữ bài của ván cũ / chưa nhận đề → gửi đề ván hiện tại
+    if(live && msg.round!==(H.round||1)){ if(p.state==="idle") p.state="playing"; H.tr.send(connId,packFor(p)); if(H.phase==="podium") H.tr.send(connId,doneMsg(p,true)); scheduleRender(); if(wasOff) renderPlayers(); return; }
+    if(!live && msg.round){ H.tr.send(connId,{t:"wait",reset:true,title:"Ván mới!",msg:"Chờ thầy cô bấm bắt đầu nhé."}); if(H.phase==="lobby") renderPlayers(); return; }
+    let changed=false;
+    if(Array.isArray(msg.ups) && (H.phase==="playing"||H.phase==="podium")){
+      msg.ups.slice().sort((a,b)=>a.pos-b.pos).forEach(u=>{ if(u && u.pos===p.pos && u.qi===p.order[p.pos]){ applyAnswer(p,u.qi,u.c,u.ms); changed=true; } });
+    }
+    const r=rankList();
+    H.tr.send(connId,{t:"ack",n:p.pos,rank:r.indexOf(p)+1,players:r.length,score:p.score,ended:H.phase==="podium",phase:H.phase});
+    if(changed){ scheduleRender(); scheduleRankPush(); saveHost(); }
+    else if(wasOff){ scheduleRender(); if(H.phase==="lobby") renderPlayers(); }
+    return;
+  }
 }
 function hostOnClose(connId){
   const name=H.byConn.get(connId); if(!name) return;
   const p=H.players.get(name); if(p && p.conn===connId) p.online=false;
   H.byConn.delete(connId);
-  if(H.phase==="lobby"){ H.players.delete(name); renderPlayers(); }
+  if(H.phase==="lobby" && p && p.conn===connId){ H.players.delete(name); renderPlayers(); saveHost(); }
   scheduleRender();
 }
 function syncPlayer(p){
-  if(H.phase==="playing"){
-    if(p.state==="idle") sendQuestion(p);
-    else if(p.state==="question"){
-      const q=H.quiz.questions[p.curQi], left=q.t-(performance.now()-p.qSentAt)/1000;
-      if(left<=1) grade(p,-1);
-      else send(p,{t:"question",pos:p.pos,num:p.pos+1,total:p.order.length,text:q.q,options:q.o,time:Math.floor(left),score:p.score,correct:p.correctCount});
-    }
-    else if(p.state==="result") send(p,p.lastResult);
-    else if(p.state==="done") send(p,doneMsg(p,false));
-  } else if(H.phase==="podium") send(p,doneMsg(p,true));
+  if(H.phase==="playing"||H.phase==="podium"){
+    if(p.state==="idle") p.state="playing";
+    send(p,packFor(p));
+    if(H.phase==="podium") send(p,doneMsg(p,true));
+  }
 }
 function rankList(){ return [...H.players.values()].sort((a,b)=>b.score-a.score || b.correctCount-a.correctCount || a.name.localeCompare(b.name)); }
 
 /* ---- Start / live dashboard ---- */
 $("#startGame").onclick=()=>{
   H.phase="playing";
-  for(const p of H.players.values()){ resetPlayer(p); if(p.online) sendQuestion(p); }
+  H.round=(H.round||0)+1;
+  for(const p of H.players.values()){ resetPlayer(p); p.state="playing"; if(p.online) send(p,packFor(p)); }
+  saveHost();
   $("#endGame").textContent="Kết thúc & vinh danh 🏆"; $("#endGame").onclick=endGame;
   $("#stNotYetBox").classList.toggle("hidden",!H.listMode);
   show("live"); renderLive(); Sound.play("board");
@@ -1001,7 +1141,7 @@ function renderLive(){
 function endGame(){
   H.phase="podium"; show("podium"); Sound.stop(); Sound.mode=null;
   for(const p of H.players.values()) send(p,doneMsg(p,true));
-  showPodium();
+  saveHost(); showPodium();
 }
 async function showPodium(){
   const ranked=rankList(), pod=$("#pod"); pod.innerHTML="";
@@ -1018,13 +1158,13 @@ $("#fullBoard").onclick=()=>{ renderLive(); $("#endGame").textContent="← Vinh 
 $("#playAgain").onclick=()=>{
   for(const p of [...H.players.values()]){ if(!p.online){ H.players.delete(p.key); continue; } p.comment=""; p.draft=""; resetPlayer(p); }
   for(const p of H.players.values()) send(p,{t:"wait",reset:true,title:"Ván mới!",msg:"Chờ thầy cô bấm bắt đầu nhé."});
-  enterLobby();
+  enterLobby(); saveHost();
 };
 
 /* ---- Monitor drawer ---- */
 $("#monBtn").onclick=()=>{ $("#monitor").classList.add("open"); renderMonitor(true); };
 $("#monClose").onclick=()=>$("#monitor").classList.remove("open");
-function sendComment(p,t){ p.comment=t; if(p.online&&p.conn) H.tr.send(p.conn,{t:"comment",text:t}); else toast(p.name+" đang offline – nhận xét vẫn được lưu trong file kết quả."); H.monSig=null; renderMonitor(true); }
+function sendComment(p,t){ p.comment=t; saveHost(); if(p.online&&p.conn) H.tr.send(p.conn,{t:"comment",text:t}); else toast(p.name+" đang offline – nhận xét vẫn được lưu trong file kết quả."); H.monSig=null; renderMonitor(true); }
 function renderMonitor(force){
   if(!$("#monitor").classList.contains("open")) return;
   $("#monPin").textContent=H.pin;
@@ -1076,6 +1216,9 @@ $("#exportBtn").onclick=()=>{
   const d=new Date(); a.download=`KetQua_${H.quiz.name.replace(/[^\p{L}\p{N} _-]/gu,"").trim()}_${d.getDate()}-${d.getMonth()+1}-${d.getFullYear()}.csv`; a.click();
 };
 setInterval(()=>{ if(H.tr) renderMonitor(false); },1500);
+setInterval(()=>{ if(!H.tr) return; let ch=false; const now=Date.now();
+  for(const p of H.players.values()) if(p.online && p.conn && p.conn.startsWith("m:") && now-(p.lastSeen||0)>25000 && H.phase!=="lobby"){ p.online=false; ch=true; }
+  if(ch) scheduleRender(); },5000);
 
 /* ===================== CONFETTI ===================== */
 function confetti(){
@@ -1087,7 +1230,72 @@ function confetti(){
 
 
 /* ===================== PLAYER ===================== */
-const P = { tr:null, name:"", pin:"", pos:-1, timer:null, score:0, answered:false };
+const P = { tr:null, name:"", pin:"", pos:-1, timer:null, score:0, answered:false, G:null, lastAck:0, rank:0, players:0 };
+/* ---- bài làm của học sinh được lưu ngay trên máy (localStorage) ----
+   G = {pin,key,token,name,cls,order,qs,st:{pos,score,streak,correct,answered,hist},out:[...],ended} */
+// mỗi tab nhớ bài của mình (sessionStorage), mở tab mới thì lấy bài gần nhất trên máy
+function gameId(g){ return "vr-game:"+g.pin+"|"+g.key; }
+function saveGame(){ try{
+  if(P.G){ P.G.savedAt=Date.now(); const id=gameId(P.G); localStorage.setItem(id,JSON.stringify(P.G)); localStorage.setItem("vr-game-last",id); sessionStorage.setItem("vr-game-id",id); }
+  else { const id=sessionStorage.getItem("vr-game-id"); if(id){ localStorage.removeItem(id); if(localStorage.getItem("vr-game-last")===id) localStorage.removeItem("vr-game-last"); sessionStorage.removeItem("vr-game-id"); } }
+}catch(e){} }
+function readGame(id){ try{ const g=JSON.parse(localStorage.getItem(id)||"null"); if(g && g.qs && Date.now()-(g.savedAt||0)<12*3600e3) return g; }catch(e){} return null; }
+// bài của chính tab này (tải lại trang)
+function tabGame(){ try{ const id=sessionStorage.getItem("vr-game-id"); return id?readGame(id):null; }catch(e){ return null; } }
+// bài gần nhất trên máy này cho mã PIN (mở lại trang bằng mã PIN / link QR)
+function pinGame(pin){ let best=null; try{ for(let i=0;i<localStorage.length;i++){ const k=localStorage.key(i); if(!k||!k.startsWith("vr-game:"+pin+"|")) continue; const g=readGame(k); if(g && (!best || g.savedAt>best.savedAt)) best=g; } }catch(e){} return best; }
+function dropGame(){ P.G=null; saveGame(); netBadge(""); }
+function netBadge(t){ const b=$("#netBadge"); if(!b) return; b.textContent=t; b.classList.toggle("on",!!t); }
+function gAnswerIdx(qi){ const q=P.G.qs[qi]; return ((q.k - keyMask(P.G.token,qi)) % 4 + 4) % 4; }
+function flushProg(force){
+  if(!P.G || !P.tr) return;
+  if(!force && !P.G.out.length) return;
+  try{ P.tr.send({t:P.G.out.length?"prog":"ping",key:P.G.key,token:P.G.token,round:P.G.round,ups:P.G.out.slice(0,60)}); }catch(e){}
+}
+function updNet(){
+  if(!P.G){ netBadge(""); return; }
+  const off = !P.tr || Date.now()-P.lastAck > 16000;
+  const pend = P.G.out.length;
+  netBadge(off ? (pend? `📴 Chưa kết nối được với thầy cô – ${pend} câu đã làm đang được lưu trên máy, sẽ tự gửi khi kết nối lại.` : "📴 Chưa kết nối được với thầy cô – em cứ làm tiếp, bài được lưu trên máy.") : "");
+}
+setInterval(()=>{
+  if(P.G){ flushProg(true); updNet(); if(!P.tr || Date.now()-P.lastAck>30000) autoReconnect(); }
+  else if(P.joined && P.tr && P.key){ try{ P.tr.send({t:"ping",key:P.key,token:P.token}); }catch(e){} }   // đang chờ trong phòng
+},6000);
+let reconnecting=false;
+async function autoReconnect(){
+  if(reconnecting || !P.G) return; reconnecting=true;
+  try{
+    const pin=P.G.pin, d=+pin[0], makers=[];
+    if(LOCAL) makers.push(()=>playerLocal(pin,playerOnMsg));
+    else { if(d>=1&&d<=BROKERS.length) makers.push(()=>playerMqtt(BROKERS[d-1],pin,playerOnMsg,playerLost,playerReconnected)); makers.push(()=>playerPeer(pin,playerOnMsg,playerLost)); }
+    for(const make of makers){
+      let tr=null;
+      try{ tr=await make(); }catch(e){ continue; }
+      const ok=await new Promise(res=>{ P.ackWait=res; tr.send({t:"ping",key:P.G.key,token:P.G.token,round:P.G.round}); setTimeout(()=>res(false),6000); });
+      P.ackWait=null;
+      if(ok){ if(P.tr && P.tr!==tr){ try{P.tr.close();}catch(e){} } P.tr=tr; P.joined=true; flushProg(true); break; }
+      try{ tr.close(); }catch(e){}
+    }
+  } finally { reconnecting=false; updNet(); }
+}
+function startLocalGame(g, fresh){
+  P.G=g; P.pin=g.pin; P.name=g.name; P.cls=g.cls||""; P.token=g.token; P.key=g.key; P.joined=true; P.score=g.st.score; setPlayerHead(); saveGame();
+  if(g.ended || g.st.pos>=g.order.length) showLocalFinal();
+  else showLocalQuestion();
+  updNet();
+}
+function showLocalQuestion(){
+  const g=P.G, qi=g.order[g.st.pos], q=g.qs[qi];
+  P.curQi=qi; P.qStart=performance.now();
+  playerQuestion({pos:g.st.pos,num:g.st.pos+1,total:g.order.length,text:q.q,options:q.o,time:q.t,score:g.st.score,correct:g.st.correct});
+}
+// thầy cô bấm kết thúc: câu đang làm dở thì dừng luôn, đang xem kết quả thì bấm tiếp sẽ ra màn tổng kết
+function endLocalIfIdle(){ if($("#pfinal").classList.contains("on") || ($("#pplay").classList.contains("on") && !P.answered)){ clearInterval(P.timer); showLocalFinal(); } }
+function showLocalFinal(){
+  const g=P.G;
+  playerFinal({rank:P.rank||0,players:P.players||0,score:g.st.score,correct:g.st.correct,total:g.order.length}, !!g.ended);
+}
 function setPlayerHead(){ $$("[data-pname]").forEach(e=>e.textContent=P.name+(P.cls?" · "+P.cls:"")); $$("[data-pscore]").forEach(e=>e.textContent=fmt(P.score)); }
 $("#pcOk").onclick=()=>$("#pcomment").classList.remove("on");
 $("#inPin").addEventListener("input",e=>e.target.value=e.target.value.replace(/\D/g,"").slice(0,6));
@@ -1098,6 +1306,7 @@ function savedClaim(){ try{ const c=JSON.parse(localStorage.getItem("vr-claim")|
 function clearClaim(){ try{ localStorage.removeItem("vr-claim"); }catch(e){} }
 function playerLost(canAuto){
   if(!P.joined) return;
+  if(P.G){ P.lastAck=0; updNet(); if(!canAuto){ P.tr=null; autoReconnect(); } return; }   // đang làm bài: cứ làm tiếp, tự kết nối lại ở nền
   clearInterval(P.timer);
   show("pwait"); $("#pwaitTitle").textContent="Mất kết nối 😢";
   $("#pwaitSub").textContent = canAuto ? "Đang tự kết nối lại… Nếu lâu quá, hãy tải lại trang và vào lại với đúng tên cũ để giữ điểm." : "Tải lại trang và vào lại với đúng tên cũ để giữ điểm nhé.";
@@ -1112,6 +1321,7 @@ $("#pinBtn").onclick=async ()=>{
   const reset=()=>{ btn.disabled=false; btn.textContent="Tiếp tục ▶"; };
   if(P.tr){ try{P.tr.close();}catch(e){} P.tr=null; }
   P.pin=pin; P.joined=false;
+  { const g=pinGame(pin); if(g){ reset(); startLocalGame(g); autoReconnect(); return; } }   // máy này đang có bài dở của phòng này → làm tiếp
   const d=+pin[0], attempts=[];
   if(LOCAL) attempts.push(()=>playerLocal(pin,playerOnMsg));
   else{
@@ -1174,7 +1384,7 @@ async function joinAs(name,cls){
   if(r==="noreply"){ err.textContent="Phòng không phản hồi, thử lại nhé."; return; }
   if(r && r.code==="taken"){ P.tr.send({t:"hello"}); }   // refresh the list
 }
-function playerReconnected(){ if(P.joined && P.tr) P.tr.send({t:"join",name:P.name,cls:P.cls||"",token:P.token}); }
+function playerReconnected(){ if(P.G){ flushProg(true); return; } if(P.joined && P.tr) P.tr.send({t:"join",name:P.name,cls:P.cls||"",token:P.token}); }
 
 function playerOnMsg(m){
   if(!m||typeof m!=="object") return;
@@ -1186,18 +1396,33 @@ function playerOnMsg(m){
       const wasLost = $("#pwaitTitle").textContent==="Mất kết nối 😢";
       P.score=m.score||0; setPlayerHead();
       if(P.joined && !wasLost) break;
-      P.joined=true; P.name=m.name; P.cls=m.cls||""; P.token=m.token; setPlayerHead();
+      P.joined=true; P.name=m.name; P.cls=m.cls||""; P.token=m.token; P.key=m.key; setPlayerHead();
       try{ sessionStorage.setItem("vr-player",JSON.stringify({pin:P.pin,name:P.name})); if(m.cls) localStorage.setItem("vr-claim",JSON.stringify({pin:P.pin,name:m.name,cls:m.cls,token:m.token})); }catch(e){}
       $("#pwaitTitle").textContent = m.started ? "Vào chơi thôi!" : "Bạn đã vào phòng!";
       $("#pwaitSub").textContent = m.started ? "Câu hỏi đang tới…" : "Thấy tên mình trên màn hình chưa? Chờ thầy cô bấm bắt đầu nhé.";
       show("pwait"); break;
-    case "kicked": P.joined=false; clearInterval(P.timer); clearClaim(); show("pjoin"); $("#joinErr").textContent=m.msg||"Bạn đã được mời ra khỏi phòng."; P.sel=null; if(P.tr) P.tr.send({t:"hello"}); else joinStep("stPin"); break;
-    case "wait": if(m.reset){ P.score=0; setPlayerHead(); } clearInterval(P.timer); $("#pwaitTitle").textContent=m.title||"Chuẩn bị nào!"; $("#pwaitSub").textContent=m.msg||""; show("pwait"); break;
-    case "question": playerQuestion(m); break;
-    case "result": playerResult(m); break;
-    case "done": playerFinal(m,false); break;
-    case "end": playerFinal(m,true); break;
-    case "rank": if(P.final){ P.final.rank=m.rank; P.final.players=m.players; renderFinal(); } break;
+    case "kicked": dropGame(); P.joined=false; clearInterval(P.timer); clearClaim(); show("pjoin"); $("#joinErr").textContent=m.msg||"Bạn đã được mời ra khỏi phòng."; P.sel=null; if(P.tr) P.tr.send({t:"hello"}); else joinStep("stPin"); break;
+    case "wait": if(P.ackWait) P.ackWait(true); if(m.reset){ dropGame(); P.score=0; setPlayerHead(); } clearInterval(P.timer); $("#pwaitTitle").textContent=m.title||"Chuẩn bị nào!"; $("#pwaitSub").textContent=m.msg||""; show("pwait"); break;
+    case "pack": {
+      if(P.ackWait) P.ackWait(true);
+      const g0=P.G && P.G.pin===m.pin && P.G.token===m.token && P.G.round===m.round ? P.G : null;
+      P.lastAck=Date.now();
+      if(g0){ // đã có bài trên máy: giữ phần làm trên máy (có thể đi trước máy thầy cô), chỉ cập nhật trạng thái
+        if(m.st.pos>g0.st.pos){ g0.st=m.st; g0.out=[]; startLocalGame(g0); } else { if(m.ended) g0.ended=true; saveGame(); flushProg(true); if(m.ended && $("#pfinal").classList.contains("on")) showLocalFinal(); }
+        updNet(); break; }
+      if(P.G) dropGame();
+      startLocalGame({pin:m.pin,round:m.round,key:m.key,token:m.token,name:P.name,cls:P.cls||"",order:m.order,qs:m.qs,st:m.st,out:[],ended:!!m.ended}, true);
+      break; }
+    case "ack":
+      P.lastAck=Date.now(); if(P.ackWait) P.ackWait(true);
+      if(P.G){ P.G.out=P.G.out.filter(u=>u.pos>=m.n); if(m.ended && !P.G.ended){ P.G.ended=true; saveGame(); P.rank=m.rank; P.players=m.players; endLocalIfIdle(); } else saveGame(); }
+      P.rank=m.rank; P.players=m.players;
+      if(P.final){ P.final.rank=m.rank; P.final.players=m.players; if(m.ended) P.final.ended=true; renderFinal(); }
+      updNet(); break;
+    case "lost": if(P.ackWait) P.ackWait(false); dropGame(); P.joined=false; clearInterval(P.timer); clearClaim(); show("pjoin"); joinStep("stPin"); $("#joinErr").textContent=m.msg||""; break;
+    case "done": if(!P.G) playerFinal(m,false); break;
+    case "end": if(P.G){ P.G.ended=true; saveGame(); P.rank=m.rank; P.players=m.players; endLocalIfIdle(); } else playerFinal(m,true); break;
+    case "rank": P.rank=m.rank; P.players=m.players; if(P.final){ P.final.rank=m.rank; P.final.players=m.players; renderFinal(); } break;
     case "comment": $("#pcText").textContent=String(m.text||""); $("#pcomment").classList.add("on"); Sound.sfx("join"); if(navigator.vibrate) navigator.vibrate([40,60,40]); break;
   }
 }
@@ -1229,8 +1454,17 @@ function answer(i){
   if(P.answered) return; P.answered=true; clearInterval(P.timer);
   if(navigator.vibrate && i>=0) navigator.vibrate(30);
   $$("#ppTiles .tile").forEach(t=>{ t.disabled=true; if(+t.dataset.i===i) t.classList.add("picked"); else t.classList.add("dim"); });
-  $("#ppChecking").classList.remove("hidden");
-  P.tr.send({t:"answer",pos:P.pos,choice:i});
+  const g=P.G; if(!g) return;
+  const qi=P.curQi, q=g.qs[qi], ms=Math.round(performance.now()-P.qStart), a=gAnswerIdx(qi);
+  const timeout = !(i>=0&&i<=3) || !q.o[i] || ms>q.t*1000+2500;
+  const correct = !timeout && i===a; let gain=0;
+  g.st.answered++;
+  if(correct){ g.st.streak++; g.st.correct++; const frac=Math.min(1,ms/1000/q.t); gain=Math.round(1000*(1-frac/2))+(g.st.streak>=2?Math.min(500,(g.st.streak-1)*100):0); g.st.score+=gain; }
+  else g.st.streak=0;
+  g.st.hist[qi]= timeout?"t":(correct?"c":"w");
+  g.out.push({pos:g.st.pos,qi,c:i,ms});
+  g.st.pos++; saveGame(); flushProg(); updNet();
+  playerResult({correct,timeout,choice:timeout?-1:i,correctIdx:a,gain,score:g.st.score,rank:P.rank,players:P.players,streak:g.st.streak,correctCount:g.st.correct,last:g.st.pos>=g.order.length});
 }
 function playerResult(m){
   clearInterval(P.timer); P.answered=true; P.score=m.score; setPlayerHead();
@@ -1245,14 +1479,14 @@ function playerResult(m){
   const rt=$("#ppRt"); rt.className="rt "+(m.correct?"good":"bad");
   rt.textContent = m.correct ? "Chính xác! 🎉" : (m.timeout ? "Hết giờ! ⏰" : "Chưa đúng rồi!");
   $("#ppRg").textContent = "+"+fmt(m.gain);
-  $("#ppRr").textContent = `Hạng ${m.rank}/${m.players}` + (m.correct&&m.streak>=2?` · 🔥 ${m.streak} câu liền`:"");
+  $("#ppRr").textContent = (m.rank?`Hạng ${m.rank}/${m.players}`:"") + (m.correct&&m.streak>=2?`${m.rank?" · ":""}🔥 ${m.streak} câu liền`:"");
   $("#ppCorrect").textContent=m.correctCount;
   $("#ppRes").classList.remove("hidden");
   const nb=$("#ppNext"); nb.textContent = m.last ? "Xem kết quả 🏁" : "Câu tiếp theo ▶"; nb.disabled=false; nb.classList.remove("hidden");
   if(!$("#pplay").classList.contains("on")) show("pplay");
   Sound.sfx(m.correct?"good":"bad");
 }
-$("#ppNext").onclick=()=>{ const nb=$("#ppNext"); nb.disabled=true; nb.textContent="Đang tải…"; P.tr.send({t:"next"}); };
+$("#ppNext").onclick=()=>{ if(!P.G) return; if(P.G.st.pos<P.G.order.length && !P.G.ended) showLocalQuestion(); else showLocalFinal(); };
 
 function praiseFor(f){
   const acc=f.total?f.correct/f.total:0;
@@ -1265,28 +1499,35 @@ function praiseFor(f){
 function renderFinal(){
   const f=P.final; if(!f) return;
   $("#pfMedal").textContent = f.rank===1?"🥇":f.rank===2?"🥈":f.rank===3?"🥉":"🏅";
-  $("#pfRank").textContent = `Hạng ${f.rank} / ${f.players}`;
+  $("#pfRank").textContent = f.rank ? `Hạng ${f.rank} / ${f.players}` : "Hoàn thành! 🏁";
   $("#pfScore").textContent = `${fmt(f.score)} điểm · đúng ${f.correct}/${f.total} câu`;
   $("#pfMsg").textContent = praiseFor(f);
-  $("#pfNote").textContent = f.ended ? "Trò chơi đã kết thúc. Nhìn lên màn hình để xem vinh danh nhé!" : "Bạn đã hoàn thành! Thứ hạng có thể thay đổi khi các bạn khác làm xong.";
+  $("#pfNote").textContent = !f.rank ? "Kết quả đã lưu trên máy. Thứ hạng sẽ hiện khi máy em kết nối được với thầy cô." : f.ended ? "Trò chơi đã kết thúc. Nhìn lên màn hình để xem vinh danh nhé!" : "Bạn đã hoàn thành! Thứ hạng có thể thay đổi khi các bạn khác làm xong.";
 }
 function playerFinal(m,ended){
   clearInterval(P.timer); P.score=m.score; setPlayerHead();
   const first=!P.final; P.final={...m,ended};
   renderFinal(); show("pfinal");
-  if(first||ended){ if(m.rank<=3 && m.players>1){ confetti(); Sound.sfx("fanfare"); } else Sound.sfx("good"); }
+  if(first||ended){ if(m.rank && m.rank<=3 && m.players>1){ confetti(); Sound.sfx("fanfare"); } else Sound.sfx("good"); }
 }
 
 /* ===================== START ===================== */
 (function boot(){
   const pin=params.get("pin");
+  const g=isTeacher()?null:(tabGame() || (pin && pinGame(pin.replace(/\D/g,"").slice(0,6))));
+  if(g){   // em tải lại trang / mở lại link: làm tiếp ngay, không cần thầy cô
+    show("pwait"); $("#pwaitTitle").textContent="Đang mở lại bài của em…"; $("#pwaitSub").textContent="";
+    setTimeout(()=>{ startLocalGame(g); autoReconnect(); },300);
+    if(!LOCAL){ needMqtt().catch(()=>{}); needPeer().catch(()=>{}); }
+    return;
+  }
   if(pin){
     show("pjoin"); joinStep("stPin"); $("#inPin").value=pin.replace(/\D/g,"").slice(0,6);
     if($("#inPin").value.length===6) setTimeout(()=>$("#pinBtn").click(),300);
   } else show("landing");
   if(!LOCAL){ needMqtt().catch(()=>{}); needPeer().catch(()=>{}); }
 })();
-window.addEventListener("beforeunload",e=>{ if(H.tr && H.phase!=="podium"){ e.preventDefault(); e.returnValue=""; } });
+window.addEventListener("beforeunload",e=>{ if(H.tr && H.phase==="lobby"){ e.preventDefault(); e.returnValue=""; } });
 </script>
 </body>
 </html>
