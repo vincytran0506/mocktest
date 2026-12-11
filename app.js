@@ -325,6 +325,9 @@ document.addEventListener("keydown", e => {
   const k = (e.key||"").toLowerCase(), mod = e.ctrlKey || e.metaKey;
   let bad = null;
   if (e.key==="F12") bad = "Mở công cụ nhà phát triển (F12)";
+  // ⌘+Shift (Mac: ⌘⇧3/4/5) hoặc Win+Shift (Windows: Win+Shift+S) = phím tắt chụp màn hình.
+  // Hệ điều hành "nuốt" phím số cuối, nên bắt ngay khi giữ tổ hợp ⌘/Win + Shift.
+  else if (e.metaKey && e.shiftKey && (e.key==="Shift" || e.key==="Meta")) bad = "Chụp màn hình (⌘/Win + Shift)";
   else if (mod && e.shiftKey && ["i","j","c"].includes(k)) bad = "Mở công cụ nhà phát triển";
   else if (mod && ["c","x","v"].includes(k)) bad = {c:"Sao chép nội dung (Ctrl+C)",x:"Cắt nội dung (Ctrl+X)",v:"Dán nội dung (Ctrl+V)"}[k];
   else if (mod && ["u","s","p","a","f"].includes(k)) bad = "Dùng phím tắt bị cấm (Ctrl+" + k.toUpperCase() + ")";
